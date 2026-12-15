@@ -476,29 +476,38 @@ function createApp(opts = {}) {
   });
 
   // ----- Bosh sahifa va hisobot -----
-  route('GET', '/api/dashboard', ({ me }) => {
+  route('GET', '/api/dashboard', ({ url, me }) => {
     const today = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Tashkent' }));
     const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    const t0 = dayStart(ymd), m0 = dayStart(ymd.slice(0, 8) + '01');
-    const sum = (from) => q(`SELECT COUNT(*) n, COALESCE(SUM(s.price),0) rev, COALESCE(SUM(s.price - p.buy_price),0) profit
-                             FROM sales s JOIN phones p ON p.id = s.phone_id WHERE s.status = 'done' AND s.created_at >= ?`).get(from);
-    const d = sum(t0), mo = sum(m0);
+    const t0 = dayStart(ymd), m0 = dayStart(ymd.slice(0, 8) + '01'), DAY = 864e5, end = t0 + DAY;
+    // Davr bo'yicha yig'indilar: [from, to)
+    const range = (from, to) => {
+      const r = q(`SELECT COUNT(*) n, COALESCE(SUM(s.price),0) rev, COALESCE(SUM(s.price - p.buy_price),0) profit
+                   FROM sales s JOIN phones p ON p.id = s.phone_id WHERE s.status = 'done' AND s.created_at >= ? AND s.created_at < ?`).get(from, to);
+      const paidIn = q(`SELECT COALESCE(SUM(py.amount),0) v FROM payments py JOIN sales s ON s.id = py.sale_id
+                        WHERE s.status = 'done' AND py.created_at >= ? AND py.created_at < ?`).get(from, to).v;
+      const o = { n: r.n, rev: r.rev, paid_in: paidIn, avg: r.n ? Math.round(r.rev / r.n) : 0 };
+      if (isAdmin(me)) o.profit = r.profit;
+      return o;
+    };
+    const stats = { today: range(t0, end), week: range(t0 - 6 * DAY, end), days30: range(t0 - 29 * DAY, end), month: range(m0, end) };
+    // Grafik: bugun — soatbay (24), 7 kun va 30 kun — kunbay
+    const period = ['today', 'week', 'days30'].includes(url.searchParams.get('period')) ? url.searchParams.get('period') : 'week';
+    const bucket = q(`SELECT COUNT(*) n, COALESCE(SUM(price),0) rev FROM sales WHERE status = 'done' AND created_at >= ? AND created_at < ?`);
+    const chart = [];
+    if (period === 'today') for (let h = 0; h < 24; h++) { const a = t0 + h * 3600e3; chart.push({ t: a, ...bucket.get(a, a + 3600e3) }); }
+    else for (let i = (period === 'week' ? 6 : 29); i >= 0; i--) { const a = t0 - i * DAY; chart.push({ t: a, ...bucket.get(a, a + DAY) }); }
     const stock = q(`SELECT COUNT(*) n, COALESCE(SUM(sell_price),0) v, COALESCE(SUM(buy_price),0) cost FROM phones WHERE status IN ('stock','reserved','repair')`).get();
     const debts = q(`SELECT COUNT(*) n, COALESCE(SUM(d),0) total FROM (SELECT s.price - (SELECT COALESCE(SUM(amount),0) FROM payments WHERE sale_id = s.id) d
                      FROM sales s WHERE s.status = 'done') WHERE d > 0`).get();
-    const days = [];
-    for (let i = 29; i >= 0; i--) {
-      const a = t0 - i * 864e5;
-      const r = q(`SELECT COUNT(*) n, COALESCE(SUM(price),0) rev FROM sales WHERE status = 'done' AND created_at >= ? AND created_at < ?`).get(a, a + 864e5);
-      days.push({ t: a, n: r.n, rev: r.rev });
-    }
     const out = {
-      today: { n: d.n, rev: d.rev }, month: { n: mo.n, rev: mo.rev }, stock: { n: stock.n, value: stock.v },
-      debts, days,
+      date: ymd, period, stats, chart,
+      today: stats.today, month: stats.month, // eski maydonlar (moslik uchun)
+      stock: { n: stock.n, value: stock.v }, debts,
       tasks_today: q(`SELECT COUNT(*) n FROM tasks WHERE done = 0 AND due <= ?${isAdmin(me) ? '' : ' AND (assigned_to = ? OR created_by = ?)'}`).get(...(isAdmin(me) ? [ymd] : [ymd, me.id, me.id])).n,
       recent: q('SELECT * FROM sales ORDER BY id DESC LIMIT 6').all().map((s) => saleOut(s, me))
     };
-    if (isAdmin(me)) { out.today.profit = d.profit; out.month.profit = mo.profit; out.stock.cost = stock.cost; }
+    if (isAdmin(me)) out.stock.cost = stock.cost;
     return out;
   });
   route('GET', '/api/report', ({ url, me }) => {

@@ -115,30 +115,65 @@
   const refresh = () => router();
 
   // ---------- Bosh sahifa ----------
+  const PERIODS = [['today', 'Bugun'], ['week', '7 kun'], ['days30', '30 kun']];
+  const WD = ['Ya', 'Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh'];
   async function pDashboard(main) {
-    const d = await api('GET', '/api/dashboard');
+    S.dashPeriod = S.dashPeriod || 'week';
+    const d = await api('GET', `/api/dashboard?period=${S.dashPeriod}`);
     S.dueTasks = d.tasks_today; shellBadge();
-    const max = Math.max(1, ...d.days.map((x) => x.rev));
+    const st = d.stats;
+    const kpi = (label, x) => `<div class="kpi"><span>${label}</span><b>${num(x.rev)} <i>so'm</i></b><small>${x.n} ta telefon${isAdmin() ? ` · foyda ${num(x.profit)}` : ''}</small></div>`;
     main.innerHTML = `
-      <div class="head"><div><h1>Salom, ${esc(S.me.name)}!</h1><div class="sub">${dmy(ymd())}</div></div>
+      <div class="head"><div><h1>Salom, ${esc(S.me.name)}!</h1><div class="sub">${dmy(d.date)}</div></div>
         <div class="tools"><a class="btn primary" href="#/sell">💳 Sotuv qilish</a>${isAdmin() ? '<button class="btn" id="addPhone">+ Telefon qabul qilish</button>' : ''}</div></div>
       <div class="kpis">
-        <div class="kpi"><span>Bugungi savdo</span><b>${sum(d.today.rev)}</b><small>${d.today.n} ta telefon${isAdmin() ? ` · foyda ${num(d.today.profit)}` : ''}</small></div>
-        <div class="kpi"><span>Shu oy</span><b>${sum(d.month.rev)}</b><small>${d.month.n} ta telefon${isAdmin() ? ` · foyda ${num(d.month.profit)}` : ''}</small></div>
+        ${kpi('Bugungi savdo', st.today)}
+        ${kpi('Oxirgi 7 kun', st.week)}
+        ${kpi('Shu oy', st.month)}
         <a class="kpi" href="#/phones"><span>Omborda</span><b>${d.stock.n} ta</b><small>sotuv qiymati ${num(d.stock.value)}${isAdmin() ? ` · tannarx ${num(d.stock.cost)}` : ''}</small></a>
-        <a class="kpi ${d.debts.n ? 'red' : 'ok'}" href="#/debts"><span>Qarzdorlik</span><b>${sum(d.debts.total)}</b><small>${d.debts.n} ta sotuv</small></a>
+        <a class="kpi ${d.debts.n ? 'red' : 'ok'}" href="#/debts"><span>Qarzdorlik</span><b>${num(d.debts.total)} <i>so'm</i></b><small>${d.debts.n} ta sotuv</small></a>
         <a class="kpi" href="#/tasks"><span>Bugungi eslatmalar</span><b>${d.tasks_today}</b><small>muddati kelgan yoki o'tgan</small></a>
       </div>
       <div class="cols">
-        <div class="card"><h3>Oxirgi 30 kun savdosi</h3>
-          <div class="chart">${d.days.map((x) => `<div class="${x.n ? 'has' : ''}" style="height:${Math.round((x.rev / max) * 100)}%" title="${dmy(ymd(new Date(x.t)))}: ${num(x.rev)} so'm, ${x.n} ta"></div>`).join('')}</div>
-          <div class="chart-x"><span>${dmy(ymd(new Date(d.days[0].t))).slice(0, 5)}</span><span>bugun</span></div></div>
+        <div class="card" id="statCard"></div>
         <div class="card"><h3>Oxirgi sotuvlar</h3>${d.recent.length ? d.recent.map((s) => `
           <div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid #f1f5f9">
             <div><b>${esc(s.phone)}</b><div class="muted">${esc(s.customer)} · ${dt(s.created_at)}</div></div>
             <div style="text-align:right">${sum(s.price)}<div>${s.status === 'cancelled' ? '<span class="pill cancelled">bekor</span>' : s.debt ? '<span class="pill debt">qarz</span>' : '<span class="pill paid">to\'langan</span>'}</div></div></div>`).join('') : '<div class="muted">Hali sotuv yo\'q</div>'}</div>
       </div>`;
+    drawStats(d);
     const ap = $('#addPhone'); if (ap) ap.onclick = () => phoneModal();
+  }
+  // Statistika bloki: davr tanlash (bugun / 7 kun / 30 kun), ko'rsatkichlar va grafik
+  function drawStats(d) {
+    const box = $('#statCard'); if (!box) return;
+    const p = d.period, x = d.stats[p], c = d.chart;
+    const max = Math.max(1, ...c.map((b) => b.rev));
+    const title = { today: 'Bugungi savdo (soatbay)', week: 'Oxirgi 7 kun savdosi', days30: 'Oxirgi 30 kun savdosi' }[p];
+    const day = (b) => new Date(b.t + 5 * 3600e3); // Toshkent vaqti
+    const dm = (b) => `${pad(day(b).getUTCDate())}.${pad(day(b).getUTCMonth() + 1)}`;
+    const label = (b, i) => {
+      if (p === 'today') return i % 3 === 0 ? `${pad(i)}:00` : '';
+      if (p === 'week') return `${WD[day(b).getUTCDay()]}<br>${dm(b)}`;
+      return i % 5 === 0 || i === c.length - 1 ? dm(b) : '';
+    };
+    const tip = (b, i) => (p === 'today' ? `${pad(i)}:00–${pad(i + 1)}:00` : dm(b)) + `: ${num(b.rev)} so'm, ${b.n} ta`;
+    box.innerHTML = `
+      <div class="stat-head"><h3>${title}</h3>
+        <div class="seg">${PERIODS.map(([k, l]) => `<button type="button" data-per="${k}" class="${k === p ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="stat-nums">
+        <div><span>Savdo</span><b>${sum(x.rev)}</b></div>
+        <div><span>Sotilgan</span><b>${x.n} ta</b></div>
+        ${isAdmin() ? `<div><span>Foyda</span><b class="okc">${sum(x.profit)}</b></div>` : ''}
+        <div><span>Kelgan pul</span><b>${sum(x.paid_in)}</b></div>
+        <div><span>O'rtacha chek</span><b>${sum(x.avg)}</b></div>
+      </div>
+      <div class="chart ${p}">${c.map((b, i) => `<div class="${b.n ? 'has' : ''}" style="height:${Math.round((b.rev / max) * 100)}%" title="${tip(b, i)}">${b.n && p !== 'days30' ? `<em>${b.n}</em>` : ''}</div>`).join('')}</div>
+      <div class="chart-lbl ${p}">${c.map((b, i) => `<span>${label(b, i)}</span>`).join('')}</div>`;
+    $$('[data-per]', box).forEach((b) => (b.onclick = async () => {
+      S.dashPeriod = b.dataset.per;
+      try { drawStats(await api('GET', `/api/dashboard?period=${S.dashPeriod}`)); } catch (e) { toast(e.message, true); }
+    }));
   }
   function shellBadge() { const a = $('.side a[href="#/tasks"]'); if (a) a.innerHTML = `🔔 Eslatmalar${S.dueTasks ? `<span class="n">${S.dueTasks}</span>` : ''}`; }
 

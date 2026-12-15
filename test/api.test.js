@@ -164,3 +164,26 @@ test('telefon rasmi: yuklash, ko\'rish, almashtirish, o\'chirish', async () => {
   assert.equal((await admin('DELETE', `/api/phones/${id}/photo`)).status, 200);
   assert.equal((await admin('GET', '/api/phones?status=all')).data.items.find((x) => x.id === id).photo, '');
 });
+
+test("bosh sahifa: bugun / 7 kun / 30 kun statistikasi", async () => {
+  const admin = client(), seller = client();
+  const ip = { 'X-Real-IP': '10.0.0.8' };
+  await admin('POST', '/api/login', { login: 'admin', password: ADMIN_PW }, ip);
+  await admin('POST', '/api/users', { name: 'Stat', login: 'stat', password: 'sotuvchi-789', role: 'seller' });
+  await seller('POST', '/api/login', { login: 'stat', password: 'sotuvchi-789' }, ip);
+  const lens = { today: 24, week: 7, days30: 30 };
+  for (const [period, len] of Object.entries(lens)) {
+    const d = (await admin('GET', `/api/dashboard?period=${period}`)).data;
+    assert.equal(d.period, period);
+    assert.equal(d.chart.length, len);
+    for (const k of ['today', 'week', 'days30', 'month']) assert.ok(d.stats[k].rev >= 0 && 'profit' in d.stats[k] && 'paid_in' in d.stats[k]);
+    assert.ok(d.stats.week.rev >= d.stats.today.rev && d.stats.days30.rev >= d.stats.week.rev);
+  }
+  // Bugungi sotuv bugungi va 7 kunlik ko'rsatkichga tushadi
+  const d = (await admin('GET', '/api/dashboard?period=today')).data;
+  assert.equal(d.chart.reduce((a, b) => a + b.rev, 0), d.stats.today.rev);
+  // Sotuvchi foydani ko'rmaydi
+  const sd = (await seller('GET', '/api/dashboard?period=week')).data;
+  assert.equal('profit' in sd.stats.week, false);
+  assert.equal((await admin('GET', '/api/dashboard?period=xato')).data.period, 'week');
+});
