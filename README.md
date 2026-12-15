@@ -1,7 +1,7 @@
 # Bobonooff CRM
 
-Telefon do'koni uchun ichki boshqaruv tizimi (CRM). Manzil: **https://crm.bobonooff.uz**
-(Ochiq e'lonlar sayti alohida: https://bobonooff.uz — [bobonooff](https://github.com/nbobonov7-tech/bobonooff) repozitoriysi.)
+Telefon do'koni uchun ichki boshqaruv tizimi (CRM). Manzil: **https://bobonooff.uz**
+(Eski `crm.bobonooff.uz` manzili shu yerga yo'naltiriladi.)
 
 ## Imkoniyatlar
 
@@ -38,7 +38,7 @@ npm test
 
 ## Serverga joylash (AWS EC2, Ubuntu)
 
-Ilova bobonooff.uz bilan bitta serverda, alohida foydalanuvchi va portda (3200) ishlaydi.
+Ilova alohida tizim foydalanuvchisi nomidan 127.0.0.1:3200 portida ishlaydi, tashqariga nginx (HTTPS) orqali chiqadi.
 
 ```bash
 sudo useradd --system --home /opt/bobonooff-crm --shell /usr/sbin/nologin bobonooff-crm
@@ -49,10 +49,10 @@ echo "ADMIN_PASSWORD=..." | sudo tee /etc/bobonooff-crm.env && sudo chmod 600 /e
 sudo systemctl enable --now bobonooff-crm
 sudo rm /etc/bobonooff-crm.env   # admin yaratilgach kerak emas
 
-# nginx + HTTPS (DNS: crm -> A -> server IP)
+# nginx + HTTPS (DNS: bobonooff.uz -> A -> server IP)
 sudo cp deploy/nginx-http-only.conf /etc/nginx/sites-available/bobonooff-crm
 sudo ln -s /etc/nginx/sites-available/bobonooff-crm /etc/nginx/sites-enabled/ && sudo systemctl reload nginx
-sudo certbot certonly --webroot -w /var/www/certbot -d crm.bobonooff.uz
+sudo certbot certonly --webroot -w /var/www/certbot -d bobonooff.uz
 sudo cp deploy/nginx.conf /etc/nginx/sites-available/bobonooff-crm && sudo systemctl reload nginx
 ```
 
