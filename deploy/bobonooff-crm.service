@@ -1,0 +1,22 @@
+[Unit]
+Description=Bobonooff CRM (Node.js)
+After=network.target
+
+[Service]
+User=bobonooff-crm
+WorkingDirectory=/opt/bobonooff-crm
+Environment=NODE_ENV=production PORT=3200 DATA_DIR=/var/lib/bobonooff-crm
+# Faqat birinchi ishga tushirishda kerak (ADMIN_PASSWORD=...), keyin o'chiriladi
+EnvironmentFile=-/etc/bobonooff-crm.env
+ExecStart=/usr/local/bin/node server.js
+Restart=on-failure
+RestartSec=3
+# Himoya: ilova faqat o'z papkasiga yoza oladi
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/bobonooff-crm
+
+[Install]
+WantedBy=multi-user.target
