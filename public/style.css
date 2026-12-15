@@ -109,7 +109,7 @@ td.r, th.r { text-align: right; }
 .modal-box h2 { margin: 0 0 16px; font-size: 18px; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .pick { border: 1px solid var(--line); border-radius: 10px; max-height: 220px; overflow-y: auto; margin-bottom: 12px; }
-.pick button { display: flex; width: 100%; justify-content: space-between; gap: 10px; text-align: left; border: 0; border-bottom: 1px solid #f1f5f9; background: #fff; padding: 9px 12px; cursor: pointer; }
+.pick button { display: flex; align-items: center; width: 100%; justify-content: space-between; gap: 10px; text-align: left; border: 0; border-bottom: 1px solid #f1f5f9; background: #fff; padding: 9px 12px; cursor: pointer; }
 .pick button:hover, .pick button.on { background: var(--brand-l); }
 .chosen { background: var(--brand-l); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 
@@ -132,3 +132,13 @@ td.r, th.r { text-align: right; }
   .cols, .profile, .grid3 { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
+
+/* Telefon rasmlari */
+.ph-cell { display: flex; align-items: center; gap: 12px; }
+.thumb { width: 48px; height: 48px; border-radius: 10px; object-fit: contain; background: #f1f5f9; border: 1px solid var(--line, #e2e8f0); flex: none; }
+.thumb.none { display: inline-flex; align-items: center; justify-content: center; font-size: 22px; opacity: .55; }
+.thumb.sm { width: 36px; height: 36px; font-size: 16px; border-radius: 8px; }
+.thumb.big { width: 120px; height: 120px; font-size: 44px; border-radius: 14px; }
+.photo-edit { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; }
+.photo-edit label.btn { cursor: pointer; }
+.ph-cell b, .ph-cell .muted { white-space: nowrap; }

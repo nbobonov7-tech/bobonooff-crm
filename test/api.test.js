@@ -131,3 +131,36 @@ test('xavfsizlik: CSRF va login cheklovi', async () => {
   for (let i = 0; i < 11; i++) r = await b('POST', '/api/login', { login: 'admin', password: 'xato' });
   assert.equal(r.status, 429);
 });
+
+test('telefon rasmi: yuklash, ko\'rish, almashtirish, o\'chirish', async () => {
+  const admin = client(), seller = client(), guest = client();
+  const ip = { 'X-Real-IP': '10.0.0.7' }; // oldingi testdagi login cheklovidan ajratish
+  assert.equal((await admin('POST', '/api/login', { login: 'admin', password: ADMIN_PW }, ip)).status, 200);
+  await admin('POST', '/api/users', { name: 'Rasm', login: 'rasm', password: 'sotuvchi-456', role: 'seller' });
+  assert.equal((await seller('POST', '/api/login', { login: 'rasm', password: 'sotuvchi-456' }, ip)).status, 200);
+  const r = await admin('POST', '/api/phones', phone({ imei: '352099001761481', model: 'Rasmli' }));
+  assert.equal(r.status, 200);
+  const id = r.data.id;
+  // 1x1 PNG
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  assert.equal((await seller('POST', `/api/phones/${id}/photo`, { image: png })).status, 403);
+  assert.equal((await admin('POST', `/api/phones/${id}/photo`, { image: 'data:image/png;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64') })).status, 400);
+  assert.equal((await admin('POST', `/api/phones/${id}/photo`, { image: 'salom' })).status, 400);
+  const up = await admin('POST', `/api/phones/${id}/photo`, { image: png });
+  assert.equal(up.status, 200);
+  assert.match(up.data.photo, /^\/api\/photos\/\d+-[a-f0-9]{16}\.png$/);
+  const list = await seller('GET', '/api/phones?status=all');
+  assert.equal(list.data.items.find((x) => x.id === id).photo, up.data.photo);
+  const img = await seller('GET', up.data.photo);
+  assert.equal(img.status, 200);
+  assert.equal(img.type, 'image/png');
+  assert.equal((await guest('GET', up.data.photo)).status, 401);
+  assert.equal((await admin('GET', '/api/photos/..%2Fcrm.db')).status, 404);
+  // Almashtirilganda eski fayl o'chadi
+  const up2 = await admin('POST', `/api/phones/${id}/photo`, { image: png });
+  await new Promise((res) => setTimeout(res, 50));
+  assert.equal((await admin('GET', up.data.photo)).status, 404);
+  assert.equal((await admin('GET', up2.data.photo)).status, 200);
+  assert.equal((await admin('DELETE', `/api/phones/${id}/photo`)).status, 200);
+  assert.equal((await admin('GET', '/api/phones?status=all')).data.items.find((x) => x.id === id).photo, '');
+});

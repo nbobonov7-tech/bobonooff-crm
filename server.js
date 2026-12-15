@@ -19,6 +19,7 @@ const SOURCES = ["Do'konga keldi", 'Instagram', 'Telegram', 'OLX', 'Tavsiya', 'B
 const METHODS = ['naqd', 'karta', "o'tkazma"];
 const PHONE_STATUS = ['stock', 'reserved', 'repair', 'sold'];
 const SESSION_HOURS = 12;
+const PHOTO_MAX = 3 * 1024 * 1024;
 
 function createApp(opts = {}) {
   const dataDir = opts.dataDir || process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -59,6 +60,13 @@ function createApp(opts = {}) {
     CREATE INDEX IF NOT EXISTS pay_sale ON payments(sale_id);
   `);
   const q = (sql) => db.prepare(sql);
+  // Migratsiya: telefon rasmi (eski bazalarda ustun yo'q bo'lishi mumkin)
+  if (!q('PRAGMA table_info(phones)').all().some((c) => c.name === 'photo')) db.exec("ALTER TABLE phones ADD COLUMN photo TEXT NOT NULL DEFAULT ''");
+  const photoDir = path.join(dataDir, 'photos');
+  fs.mkdirSync(photoDir, { recursive: true });
+  const PHOTO_RE = /^\d+-[a-f0-9]{16}\.(jpg|png|webp)$/;
+  const PHOTO_TYPES = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+  const removePhoto = (name) => { if (name && PHOTO_RE.test(name)) fs.rm(path.join(photoDir, name), { force: true }, () => {}); };
   const tx = (fn) => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 
   // ---------- Parollar va sessiyalar ----------
@@ -134,7 +142,7 @@ function createApp(opts = {}) {
   function phoneOut(p, me) {
     const o = { id: p.id, brand: p.brand, model: p.model, memory: p.memory, color: p.color, imei: p.imei, condition: p.condition,
       battery: p.battery, sell_price: p.sell_price, status: p.status, supplier_id: p.supplier_id, supplier_name: p.supplier_name,
-      note: p.note, created_at: p.created_at };
+      note: p.note, photo: p.photo ? `/api/photos/${p.photo}` : '', created_at: p.created_at };
     if (isAdmin(me)) o.buy_price = p.buy_price; // sotuvchi xarid narxini ko'rmaydi
     if (p.supplier_id) { const c = q('SELECT name FROM customers WHERE id = ?').get(p.supplier_id); o.supplier_name = c ? c.name : o.supplier_name; }
     return o;
@@ -311,8 +319,53 @@ function createApp(opts = {}) {
     if (!p) throw new HttpError(404, 'Telefon topilmadi');
     if (q('SELECT 1 FROM sales WHERE phone_id = ?').get(p.id)) throw bad("Bu telefon sotuvlarda bor, o'chirib bo'lmaydi");
     q('DELETE FROM phones WHERE id = ?').run(p.id);
+    removePhoto(p.photo);
     audit(me, 'telefon o\'chirildi', `${p.brand} ${p.model}, IMEI ${p.imei}`);
     return { ok: true };
+  });
+
+  // ----- Telefon rasmi -----
+  // Brauzer rasmni kichraytirib, data URL ko'rinishida yuboradi; server faylning haqiqiy turini baytlaridan tekshiradi
+  function imageType(buf) {
+    if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+    if (buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+    if (buf.length > 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+    return null;
+  }
+  route('POST', '/api/phones/(\\d+)/photo', ({ m, body, me }) => {
+    adminOnly(me);
+    const p = q('SELECT * FROM phones WHERE id = ?').get(Number(m[1]));
+    if (!p) throw new HttpError(404, 'Telefon topilmadi');
+    const mm = /^data:image\/[a-z]+;base64,([A-Za-z0-9+/=]+)$/.exec(String(body.image || ''));
+    if (!mm) throw bad('Rasm yuborilmadi');
+    const buf = Buffer.from(mm[1], 'base64');
+    if (buf.length > PHOTO_MAX) throw new HttpError(413, 'Rasm juda katta (ko\'pi bilan 3 MB)');
+    const ext = imageType(buf);
+    if (!ext) throw bad('Faqat JPG, PNG yoki WEBP rasm');
+    const name = `${p.id}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
+    fs.writeFileSync(path.join(photoDir, name), buf, { mode: 0o600 });
+    q('UPDATE phones SET photo = ? WHERE id = ?').run(name, p.id);
+    removePhoto(p.photo);
+    audit(me, 'telefon rasmi', `${p.brand} ${p.model}`);
+    return { photo: `/api/photos/${name}` };
+  });
+  route('DELETE', '/api/phones/(\\d+)/photo', ({ m, me }) => {
+    adminOnly(me);
+    const p = q('SELECT * FROM phones WHERE id = ?').get(Number(m[1]));
+    if (!p) throw new HttpError(404, 'Telefon topilmadi');
+    q("UPDATE phones SET photo = '' WHERE id = ?").run(p.id);
+    removePhoto(p.photo);
+    audit(me, 'telefon rasmi o\'chirildi', `${p.brand} ${p.model}`);
+    return { ok: true };
+  });
+  // Rasmlar faqat tizimga kirganlarga ko'rinadi
+  route('GET', '/api/photos/([^/]+)', ({ m, res }) => {
+    const name = m[1];
+    if (!PHOTO_RE.test(name)) throw new HttpError(404, 'Rasm topilmadi');
+    let buf;
+    try { buf = fs.readFileSync(path.join(photoDir, name)); } catch { throw new HttpError(404, 'Rasm topilmadi'); }
+    res.writeHead(200, { 'Content-Type': PHOTO_TYPES[name.split('.').pop()], 'Cache-Control': 'private, max-age=604800, immutable', 'Content-Length': buf.length });
+    res.end(buf);
   });
 
   // ----- Sotuvlar -----
@@ -529,10 +582,10 @@ function createApp(opts = {}) {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(data));
   }
-  function readBody(req) {
+  function readBody(req, limit = 256 * 1024) {
     return new Promise((resolve, reject) => {
       let size = 0; const chunks = [];
-      req.on('data', (c) => { size += c.length; if (size > 256 * 1024) { reject(new HttpError(413, "Ma'lumot juda katta")); req.destroy(); } else chunks.push(c); });
+      req.on('data', (c) => { size += c.length; if (size > limit) { reject(new HttpError(413, "Ma'lumot juda katta")); req.destroy(); } else chunks.push(c); });
       req.on('end', () => { if (!size) return resolve({}); try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(bad("Noto'g'ri JSON")); } });
       req.on('error', reject);
     });
@@ -555,7 +608,7 @@ function createApp(opts = {}) {
         if (!r) throw new HttpError(404, "Bunday manzil yo'q");
         const me = currentUser(req);
         if (!r.open && !me) throw new HttpError(401, 'Avval tizimga kiring');
-        const body = ['POST', 'PUT'].includes(req.method) ? await readBody(req) : {};
+        const body = ['POST', 'PUT'].includes(req.method) ? await readBody(req, url.pathname.endsWith('/photo') ? 5 * 1024 * 1024 : undefined) : {};
         const out = await r.fn({ req, res, url, me, body, ip, m: r.re.exec(url.pathname) });
         if (out !== undefined) send(res, 200, out);
       } catch (e) {

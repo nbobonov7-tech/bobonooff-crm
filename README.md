@@ -9,7 +9,7 @@ Telefon do'koni uchun ichki boshqaruv tizimi (CRM). Manzil: **https://bobonooff.
 |---|---|
 | Bosh sahifa | Bugungi/oylik savdo, foyda, ombordagi telefonlar, umumiy qarz, 30 kunlik savdo grafigi |
 | Sotuv qilish | Ombordan telefon tanlash, mijoz (yoki yangi mijoz), narx, to'lov, kafolat; qisman to'lov qarzga yoziladi |
-| Ombor | Telefonlar IMEI bo'yicha (Luhn tekshiruvi), holati, batareya, xarid/sotuv narxi, kimdan olingani; status: omborda, bron, ta'mirda, sotilgan |
+| Ombor | Telefonlar rasmi bilan, IMEI bo'yicha (Luhn tekshiruvi), holati, batareya, xarid/sotuv narxi, kimdan olingani; status: omborda, bron, ta'mirda, sotilgan |
 | Sotuvlar | Sana va qidiruv bo'yicha filtr, to'lovlar tarixi, sotuvni bekor qilish (telefon omborga qaytadi), CSV eksport |
 | Qarzdorlar | Kim qancha qarz, to'lov qabul qilish |
 | Mijozlar | Mijoz kartasi: bizdan sotib olganlari, bizga sotganlari, to'lovlar, qarz |
@@ -56,4 +56,4 @@ sudo certbot certonly --webroot -w /var/www/certbot -d bobonooff.uz
 sudo cp deploy/nginx.conf /etc/nginx/sites-available/bobonooff-crm && sudo systemctl reload nginx
 ```
 
-Zaxira: `/var/lib/bobonooff-crm/crm.db` faylini nusxalash kifoya.
+Zaxira: `/var/lib/bobonooff-crm/` papkasini (`crm.db` va `photos/`) nusxalash kifoya.

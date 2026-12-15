@@ -14,6 +14,17 @@
   const dmy = (s) => s.split('-').reverse().join('.');
   const isAdmin = () => S.me && S.me.role === 'admin';
   const ST = { stock: 'Omborda', reserved: 'Bron', repair: "Ta'mirda", sold: 'Sotilgan' };
+  const thumb = (x, cls = '') => (x.photo ? `<img class="thumb ${cls}" src="${esc(x.photo)}" alt="" loading="lazy">` : `<span class="thumb ${cls} none">📱</span>`);
+  // Rasmni brauzerda kichraytirish (eng katta tomoni 1000 px, JPEG)
+  async function shrinkImage(file) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error('Faqat JPG, PNG yoki WEBP rasm tanlang');
+    const img = await createImageBitmap(file);
+    const k = Math.min(1, 1000 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85);
+  }
   const digits = (v) => Number(String(v || '').replace(/\D/g, '') || 0);
   let toastT;
   function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (bad ? ' bad' : ''); clearTimeout(toastT); toastT = setTimeout(() => (t.className = 'toast'), 3000); }
@@ -141,16 +152,16 @@
       ${isAdmin() ? '<button class="btn primary" id="addPhone">+ Telefon qabul qilish</button>' : ''}</div></div><div id="ptable"></div>`;
     const load = async () => {
       const r = await api('GET', `/api/phones?q=${encodeURIComponent($('#pq').value)}&status=${$('#pst').value}&brand=${encodeURIComponent($('#pbr').value)}`);
-      $('#ptable').innerHTML = `<div class="tbl-wrap"><table><thead><tr><th>Telefon</th><th>IMEI</th><th>Holati</th>${isAdmin() ? '<th class="r">Xarid narxi</th>' : ''}<th class="r">Sotuv narxi</th><th>Kimdan olingan</th><th>Status</th><th></th></tr></thead><tbody>
+      $('#ptable').innerHTML = `<div class="tbl-wrap"><table><thead><tr><th>Telefon</th><th>IMEI</th>${isAdmin() ? '<th class="r">Xarid, so\'m</th>' : ''}<th class="r">Sotuv, so'm</th><th>Kimdan olingan</th><th>Status</th><th></th></tr></thead><tbody>
         ${r.items.map((x) => `<tr>
-          <td><b>${esc(x.brand)} ${esc(x.model)}</b><div class="muted">${esc([x.memory, x.color].filter(Boolean).join(', '))}</div></td>
+          <td><div class="ph-cell">${thumb(x)}<div><b>${esc(x.brand)} ${esc(x.model)}</b><div class="muted">${esc([x.memory, x.color].filter(Boolean).join(', '))}</div>
+            <div class="muted">${x.condition === 'yangi' ? 'Yangi' : 'Ishlatilgan'}${x.battery ? ` · 🔋 ${x.battery}%` : ''}</div></div></div></td>
           <td class="mono">${esc(x.imei)}</td>
-          <td>${x.condition === 'yangi' ? 'Yangi' : 'Ishlatilgan'}${x.battery ? `<div class="muted">🔋 ${x.battery}%</div>` : ''}</td>
-          ${isAdmin() ? `<td class="r">${sum(x.buy_price)}</td>` : ''}<td class="r"><b>${sum(x.sell_price)}</b></td>
+          ${isAdmin() ? `<td class="r money">${num(x.buy_price)}</td>` : ''}<td class="r money"><b>${num(x.sell_price)}</b></td>
           <td>${x.supplier_id ? `<a href="#/customer/${x.supplier_id}">${esc(x.supplier_name)}</a>` : esc(x.supplier_name || '—')}</td>
           <td><span class="pill ${x.status}">${ST[x.status]}</span></td>
           <td class="r" style="white-space:nowrap">${x.status !== 'sold' ? `<a class="btn sm primary" href="#/sell/${x.id}">Sotish</a>` : ''}
-            ${x.status === 'stock' ? `<button class="btn sm" data-st="${x.id}" data-to="reserved">Bron</button>` : x.status === 'reserved' ? `<button class="btn sm" data-st="${x.id}" data-to="stock">Brondan chiqarish</button>` : ''}
+            ${x.status === 'stock' ? `<button class="btn sm" data-st="${x.id}" data-to="reserved">Bron</button>` : x.status === 'reserved' ? `<button class="btn sm" data-st="${x.id}" data-to="stock" title="Brondan chiqarish">Bronni olish</button>` : ''}
             ${isAdmin() ? `<button class="btn sm" data-edit="${x.id}">✎</button>` : ''}</td></tr>`).join('')}
         </tbody></table>${r.items.length ? '' : '<div class="empty">Telefon topilmadi</div>'}</div>`;
       $$('[data-st]').forEach((b) => (b.onclick = async () => { try { await api('POST', `/api/phones/${b.dataset.st}/status`, { status: b.dataset.to }); load(); } catch (e) { toast(e.message, true); } }));
@@ -164,7 +175,12 @@
   async function phoneModal(x, after) {
     const customers = (await api('GET', '/api/customers')).items;
     x = x || { condition: 'ishlatilgan' };
-    openModal(`<h2>${x.id ? 'Telefonni tahrirlash' : 'Telefon qabul qilish (xarid)'}</h2><form id="phf"><div class="grid2">
+    openModal(`<h2>${x.id ? 'Telefonni tahrirlash' : 'Telefon qabul qilish (xarid)'}</h2><form id="phf">
+      <div class="photo-edit"><div id="phPrev">${thumb(x, 'big')}</div><div>
+        <label class="btn sm"><input type="file" id="phFile" accept="image/jpeg,image/png,image/webp" hidden>📷 ${x.photo ? 'Rasmni almashtirish' : 'Rasm qo\'shish'}</label>
+        ${x.photo ? '<button type="button" class="btn sm" id="phNoPhoto">Rasmni olib tashlash</button>' : ''}
+        <div class="muted" style="margin-top:6px">JPG, PNG yoki WEBP. Rasm avtomatik kichraytiriladi.</div></div></div>
+      <div class="grid2">
       <label class="f"><span>Brend *</span><select class="in" name="brand" required>${opts(S.meta.brands, x.brand, 'Tanlang')}</select></label>
       <label class="f"><span>Model *</span><input class="in" name="model" required value="${esc(x.model || '')}" placeholder="iPhone 13 Pro"></label>
       <label class="f"><span>Xotira</span><select class="in" name="memory">${opts(S.meta.memory, x.memory, '—')}</select></label>
@@ -179,10 +195,25 @@
       <label class="f"><span>yoki ta'minotchi nomi</span><input class="in" name="supplier_name" value="${esc(x.supplier_id ? '' : x.supplier_name || '')}" placeholder="Masalan: Malika bozori"></label>
       <label class="f full"><span>Izoh</span><textarea class="in" name="note" placeholder="Nuqsonlari, komplekti...">${esc(x.note || '')}</textarea></label>
       </div><div class="modal-foot">${x.id && x.status !== 'sold' ? '<button type="button" class="btn danger" id="phDel" style="margin-right:auto">O\'chirish</button>' : ''}<button type="button" class="btn" data-close>Bekor</button><button class="btn primary" type="submit">Saqlash</button></div></form>`);
+    let photoData = null, dropPhoto = false;
+    $('#phFile').onchange = async (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      try { photoData = await shrinkImage(file); dropPhoto = false; $('#phPrev').innerHTML = `<img class="thumb big" src="${photoData}" alt="">`; } catch (err) { toast(err.message, true); }
+    };
+    const np = $('#phNoPhoto'); if (np) np.onclick = () => { dropPhoto = true; photoData = null; $('#phPrev').innerHTML = thumb({}, 'big'); };
     onSubmit($('#phf'), async (v) => {
       v.buy_price = digits(v.buy_price); v.sell_price = digits(v.sell_price);
-      await api(x.id ? 'PUT' : 'POST', x.id ? `/api/phones/${x.id}` : '/api/phones', v);
-      closeModal(); toast(x.id ? 'Saqlandi' : "Telefon omborga qo'shildi"); (after || refresh)();
+      const r = await api(x.id ? 'PUT' : 'POST', x.id ? `/api/phones/${x.id}` : '/api/phones', v);
+      const id = x.id || r.id;
+      let photoErr = '';
+      try {
+        if (photoData) await api('POST', `/api/phones/${id}/photo`, { image: photoData });
+        else if (dropPhoto) await api('DELETE', `/api/phones/${id}/photo`);
+      } catch (e) { photoErr = e.message; }
+      closeModal();
+      if (photoErr) toast(`Telefon saqlandi, lekin rasm yuklanmadi: ${photoErr}`, true);
+      else toast(x.id ? 'Saqlandi' : "Telefon omborga qo'shildi");
+      (after || refresh)();
     });
     const del = $('#phDel');
     if (del) del.onclick = async () => { if (!confirm("Telefonni ombordan o'chirasizmi?")) return; try { await api('DELETE', `/api/phones/${x.id}`); closeModal(); toast("O'chirildi"); (after || refresh)(); } catch (e) { toast(e.message, true); } };
@@ -214,7 +245,7 @@
     const drawPhone = () => {
       const box = $('#phSel');
       if (phone) {
-        box.innerHTML = `<div class="chosen"><div><b>${esc(phone.brand)} ${esc(phone.model)}</b> ${esc(phone.memory)} · <span class="mono">${esc(phone.imei)}</span><div class="muted">Narx: ${num(phone.sell_price)} so'm</div></div><button type="button" class="btn sm" id="chPh">O'zgartirish</button></div>`;
+        box.innerHTML = `<div class="chosen"><div class="ph-cell">${thumb(phone)}<div><b>${esc(phone.brand)} ${esc(phone.model)}</b> ${esc(phone.memory)} · <span class="mono">${esc(phone.imei)}</span><div class="muted">Narx: ${num(phone.sell_price)} so'm</div></div></div><button type="button" class="btn sm" id="chPh">O'zgartirish</button></div>`;
         $('#chPh').onclick = () => { phone = null; drawPhone(); };
         if (!f.price.value) { f.price.value = num(phone.sell_price); hint(); }
         return;
@@ -223,7 +254,7 @@
       const list = () => {
         const t = $('#phq').value.toLowerCase();
         const items = phones.items.filter((p) => `${p.brand} ${p.model} ${p.imei} ${p.color}`.toLowerCase().includes(t));
-        $('#phList').innerHTML = items.map((p) => `<button type="button" data-p="${p.id}"><span><b>${esc(p.brand)} ${esc(p.model)}</b> ${esc(p.memory)} <span class="muted mono">${esc(p.imei)}</span>${p.status === 'reserved' ? ' <span class="pill reserved">Bron</span>' : ''}</span><span>${num(p.sell_price)}</span></button>`).join('') || '<div class="empty">Sotuvda telefon yo\'q</div>';
+        $('#phList').innerHTML = items.map((p) => `<button type="button" data-p="${p.id}"><span class="ph-cell">${thumb(p, 'sm')}<span><b>${esc(p.brand)} ${esc(p.model)}</b> ${esc(p.memory)} <span class="muted mono">${esc(p.imei)}</span>${p.status === 'reserved' ? ' <span class="pill reserved">Bron</span>' : ''}</span></span><span>${num(p.sell_price)}</span></button>`).join('') || '<div class="empty">Sotuvda telefon yo\'q</div>';
         $$('[data-p]', $('#phList')).forEach((b) => (b.onclick = () => { phone = phones.items.find((p) => p.id === Number(b.dataset.p)); f.price.value = ''; drawPhone(); }));
       };
       $('#phq').oninput = list; list();
